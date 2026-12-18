@@ -29,6 +29,7 @@
   "panels": [
     {
       "datasource": { "type": "postgres", "uid": "musinsa-postgres" },
+      "description": "최신 팬수가 min_fans 이상 hot_fans 미만. 추적·제외(excluded_brands.yaml) 브랜드는 숨김. 근거 = 점수가 있는 지표 수(최대 5).",
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
@@ -107,6 +108,20 @@
             ]
           },
           {
+            "matcher": { "id": "byName", "options": "근거" },
+            "properties": [
+              { "id": "custom.cellOptions", "value": { "type": "auto" } },
+              { "id": "custom.width", "value": 60 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "팬수" },
+            "properties": [
+              { "id": "custom.cellOptions", "value": { "type": "auto" } },
+              { "id": "custom.width", "value": 90 }
+            ]
+          },
+          {
             "matcher": { "id": "byName", "options": "기준시각" },
             "properties": [
               { "id": "custom.cellOptions", "value": { "type": "auto" } },
@@ -130,12 +145,138 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT DISTINCT ON (bs.brand_id)\n  b.name AS \"브랜드\",\n  b.link_url AS \"링크\",\n  ROUND(bs.total_score, 1) AS \"종합\",\n  ROUND(bs.rank_change_score, 1) AS \"랭킹\",\n  ROUND(bs.fan_growth_score, 1) AS \"팬\",\n  ROUND(bs.soldout_speed_score, 1) AS \"품절\",\n  ROUND(bs.snap_buzz_score, 1) AS \"스냅\",\n  ROUND(bs.review_velocity_score, 1) AS \"리뷰속도\",\n  bs.scored_at AT TIME ZONE 'Asia/Seoul' AS \"기준시각\"\nFROM brand_scores bs\nJOIN brands b ON b.id = bs.brand_id\nWHERE bs.scored_at = (SELECT MAX(scored_at) FROM brand_scores)\nORDER BY bs.brand_id, bs.total_score DESC",
+          "rawSql": "SELECT\n  b.name AS \"브랜드\",\n  b.link_url AS \"링크\",\n  ROUND(bs.total_score, 1) AS \"종합\",\n  (bs.rank_change_score > 0)::int + (bs.fan_growth_score > 0)::int + (bs.soldout_speed_score > 0)::int\n    + (bs.snap_buzz_score > 0)::int + (bs.review_velocity_score > 0)::int AS \"근거\",\n  lf.fan_count AS \"팬수\",\n  ROUND(bs.rank_change_score, 1) AS \"랭킹\",\n  ROUND(bs.fan_growth_score, 1) AS \"팬\",\n  ROUND(bs.soldout_speed_score, 1) AS \"품절\",\n  ROUND(bs.snap_buzz_score, 1) AS \"스냅\",\n  ROUND(bs.review_velocity_score, 1) AS \"리뷰속도\",\n  bs.scored_at AT TIME ZONE 'Asia/Seoul' AS \"기준시각\"\nFROM brand_scores bs\nJOIN brands b ON b.id = bs.brand_id\nJOIN LATERAL (\n  SELECT f.fan_count FROM brand_fans f WHERE f.brand_id = b.id ORDER BY f.collected_at DESC LIMIT 1\n) lf ON TRUE\nWHERE bs.scored_at = (SELECT MAX(scored_at) FROM brand_scores)\n  AND NOT b.is_tracked\n  AND NOT b.is_excluded\n  AND lf.fan_count >= ${min_fans:raw}\n  AND lf.fan_count < ${hot_fans:raw}\nORDER BY bs.total_score DESC",
           "refId": "A",
           "sql": { "columns": [], "groupBy": [], "limit": 50 }
         }
       ],
-      "title": "상승 브랜드 리더보드 (최신 배치)",
+      "title": "신흥 상승 브랜드 (팬 $min_fans~$hot_fans, 최신 배치)",
+      "type": "table"
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "musinsa-postgres" },
+      "description": "최신 팬수가 hot_fans 이상. 추적·제외(excluded_brands.yaml) 브랜드는 숨김. 근거 = 점수가 있는 지표 수(최대 5).",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "custom": {
+            "align": "auto",
+            "cellOptions": { "type": "color-background" },
+            "inspect": false
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "transparent", "value": null },
+              { "color": "yellow", "value": 50 },
+              { "color": "green", "value": 75 }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "브랜드" },
+            "properties": [
+              { "id": "custom.cellOptions", "value": { "type": "auto" } },
+              { "id": "custom.width", "value": 200 },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "무신사에서 보기",
+                    "url": "${__data.fields[\"링크\"]}",
+                    "targetBlank": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "링크" },
+            "properties": [
+              { "id": "custom.hidden", "value": true }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "스냅" },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "transparent", "value": null },
+                    { "color": "yellow", "value": 50 },
+                    { "color": "green", "value": 75 }
+                  ]
+                }
+              },
+              { "id": "custom.cellOptions", "value": { "type": "color-background" } },
+              { "id": "custom.width", "value": 80 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "리뷰속도" },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "transparent", "value": null },
+                    { "color": "yellow", "value": 50 },
+                    { "color": "green", "value": 75 }
+                  ]
+                }
+              },
+              { "id": "custom.cellOptions", "value": { "type": "color-background" } },
+              { "id": "custom.width", "value": 80 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "근거" },
+            "properties": [
+              { "id": "custom.cellOptions", "value": { "type": "auto" } },
+              { "id": "custom.width", "value": 60 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "팬수" },
+            "properties": [
+              { "id": "custom.cellOptions", "value": { "type": "auto" } },
+              { "id": "custom.width", "value": 90 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "기준시각" },
+            "properties": [
+              { "id": "custom.cellOptions", "value": { "type": "auto" } },
+              { "id": "unit", "value": "dateTimeAsLocal" }
+            ]
+          }
+        ]
+      },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
+      "id": 14,
+      "options": {
+        "cellHeight": "sm",
+        "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false },
+        "showHeader": true,
+        "sortBy": [{ "desc": true, "displayName": "종합" }]
+      },
+      "pluginVersion": "11.1.0",
+      "targets": [
+        {
+          "datasource": { "type": "postgres", "uid": "musinsa-postgres" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  b.name AS \"브랜드\",\n  b.link_url AS \"링크\",\n  ROUND(bs.total_score, 1) AS \"종합\",\n  (bs.rank_change_score > 0)::int + (bs.fan_growth_score > 0)::int + (bs.soldout_speed_score > 0)::int\n    + (bs.snap_buzz_score > 0)::int + (bs.review_velocity_score > 0)::int AS \"근거\",\n  lf.fan_count AS \"팬수\",\n  ROUND(bs.rank_change_score, 1) AS \"랭킹\",\n  ROUND(bs.fan_growth_score, 1) AS \"팬\",\n  ROUND(bs.soldout_speed_score, 1) AS \"품절\",\n  ROUND(bs.snap_buzz_score, 1) AS \"스냅\",\n  ROUND(bs.review_velocity_score, 1) AS \"리뷰속도\",\n  bs.scored_at AT TIME ZONE 'Asia/Seoul' AS \"기준시각\"\nFROM brand_scores bs\nJOIN brands b ON b.id = bs.brand_id\nJOIN LATERAL (\n  SELECT f.fan_count FROM brand_fans f WHERE f.brand_id = b.id ORDER BY f.collected_at DESC LIMIT 1\n) lf ON TRUE\nWHERE bs.scored_at = (SELECT MAX(scored_at) FROM brand_scores)\n  AND NOT b.is_tracked\n  AND NOT b.is_excluded\n  AND lf.fan_count >= ${hot_fans:raw}\nORDER BY bs.total_score DESC",
+          "refId": "A",
+          "sql": { "columns": [], "groupBy": [], "limit": 50 }
+        }
+      ],
+      "title": "핫 상승 브랜드 (팬 $hot_fans 이상, 최신 배치)",
       "type": "table"
     },
     {
@@ -171,7 +312,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 8 },
+      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 16 },
       "id": 2,
       "options": {
         "legend": { "calcs": ["last"], "displayMode": "table", "placement": "right", "showLegend": true },
@@ -224,7 +365,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 8 },
+      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 16 },
       "id": 3,
       "options": {
         "legend": { "calcs": ["last"], "displayMode": "table", "placement": "right", "showLegend": true },
@@ -262,7 +403,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 18 },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 26 },
       "id": 4,
       "options": {
         "barRadius": 0.05,
@@ -295,7 +436,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 26 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 34 },
       "id": 5,
       "title": "점수 근거 비교 (전체 브랜드)",
       "type": "row"
@@ -424,7 +565,7 @@
           }
         ]
       },
-      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 27 },
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 35 },
       "id": 6,
       "options": {
         "cellHeight": "sm",
@@ -449,7 +590,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 37 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 45 },
       "id": 7,
       "title": "드릴다운: $brand 상세 분석",
       "type": "row"
@@ -488,7 +629,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 38 },
+      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 46 },
       "id": 8,
       "options": {
         "legend": { "calcs": ["last"], "displayMode": "list", "placement": "bottom", "showLegend": false },
@@ -541,7 +682,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 38 },
+      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 46 },
       "id": 9,
       "options": {
         "legend": { "calcs": ["last"], "displayMode": "list", "placement": "bottom", "showLegend": false },
@@ -676,7 +817,7 @@
           }
         ]
       },
-      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 48 },
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 56 },
       "id": 10,
       "options": {
         "cellHeight": "sm",
@@ -701,7 +842,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 58 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 66 },
       "id": 11,
       "title": "스냅 & 신흥 브랜드 분석",
       "type": "row"
@@ -739,7 +880,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 59 },
+      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 67 },
       "id": 12,
       "options": {
         "legend": { "calcs": ["last"], "displayMode": "table", "placement": "right", "showLegend": true },
@@ -809,7 +950,7 @@
           }
         ]
       },
-      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 59 },
+      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 67 },
       "id": 13,
       "options": {
         "cellHeight": "sm",
@@ -838,6 +979,24 @@
   "tags": ["musinsa"],
   "templating": {
     "list": [
+      {
+        "current": { "selected": false, "text": "1000", "value": "1000" },
+        "hide": 0,
+        "label": "신흥 최소 팬수",
+        "name": "min_fans",
+        "options": [{ "selected": true, "text": "1000", "value": "1000" }],
+        "query": "1000",
+        "type": "textbox"
+      },
+      {
+        "current": { "selected": false, "text": "30000", "value": "30000" },
+        "hide": 0,
+        "label": "핫 기준 팬수",
+        "name": "hot_fans",
+        "options": [{ "selected": true, "text": "30000", "value": "30000" }],
+        "query": "30000",
+        "type": "textbox"
+      },
       {
         "current": {},
         "datasource": { "type": "postgres", "uid": "musinsa-postgres" },
