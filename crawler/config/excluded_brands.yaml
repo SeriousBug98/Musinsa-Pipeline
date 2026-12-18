@@ -1,0 +1,12 @@
+# 리더보드 제외 브랜드 목록 (musinsa_brand_id 기준) — DB brands.is_excluded 의 유일한 진실 원천.
+# - Grafana 신흥/핫 리더보드에서만 숨긴다. 수집·스코어링은 그대로 (백분위 모집단 보존).
+# - brand_id 는 브랜드 페이지 주소의 마지막 부분: https://www.musinsa.com/brand/texx → texx
+# - tracked_brands.yaml 과 겹치면 추적이 우선한다 (경고 로그).
+# - 반영 시점: 매일 brand_list 실행 (즉시 반영은 Actions → crawler → Run workflow → brand_list)
+# - 목록에서 지우면 다음 실행 때 다시 보인다.
+
+excluded_brands:
+    - texx
+    - doogiessupplyco
+    - unionbrotherhoods
+    - manul

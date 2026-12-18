@@ -7,6 +7,7 @@
 - `joined_at` 은 최초 insert 시점의 값을 보존 (덮어쓰지 않음)
 - `is_tracked` 는 tracked_brands.yaml 이 유일한 진실 원천 — 매 실행마다 yaml 과 동일하게 맞춘다
   (API/웹 UI 로 토글해도 다음 실행 때 yaml 기준으로 되돌아감)
+- `is_excluded` 는 excluded_brands.yaml 이 유일한 진실 원천 — 같은 방식으로 매 실행마다 맞춘다 (추적과 겹치면 추적 우선)
 """
 
 from __future__ import annotations
@@ -42,12 +43,21 @@ STREET_CASUAL_LABEL = "스트릿캐주얼"
 UNKNOWN_JOINED_AT = datetime(1970, 1, 1)
 
 TRACKED_BRANDS_PATH = Path(__file__).resolve().parent.parent / "config" / "tracked_brands.yaml"
+EXCLUDED_BRANDS_PATH = Path(__file__).resolve().parent.parent / "config" / "excluded_brands.yaml"
 
 
-def _load_tracked_ids() -> set[str]:
-    """yaml 이 없으면 예외 — 조용히 넘어가면 전체 브랜드가 추적 해제되므로."""
-    data = yaml.safe_load(TRACKED_BRANDS_PATH.read_text(encoding="utf-8")) or {}
-    return {str(b).strip() for b in data.get("tracked_brands") or [] if str(b).strip()}
+def _load_ids(path: Path, key: str) -> set[str]:
+    """yaml 이 없으면 예외 — 조용히 넘어가면 전체 브랜드의 플래그가 해제되므로."""
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return {str(b).strip() for b in data.get(key) or [] if str(b).strip()}
+
+
+def _effective_excluded(tracked_ids: set[str], excluded_ids: set[str]) -> set[str]:
+    """추적 목록과 겹치는 제외 ID 는 추적 우선으로 제외에서 뺀다."""
+    overlap = tracked_ids & excluded_ids
+    if overlap:
+        logger.warning("brand_list: 추적·제외 목록에 모두 있음 → 추적 우선: %s", sorted(overlap))
+    return excluded_ids - tracked_ids
 
 
 def _fetch_brand_list() -> dict | list:
@@ -160,17 +170,18 @@ def _upsert_brands(rows: list[dict]) -> int:
     return len(rows)
 
 
-def _sync_tracked(tracked_ids: set[str]) -> int:
-    """is_tracked 를 yaml 목록과 일치시킨다. 반환값은 값이 바뀐 행 수."""
-    want = Brand.musinsa_brand_id.in_(tracked_ids)
-    stmt = update(Brand).where(Brand.is_tracked.is_distinct_from(want)).values(is_tracked=want)
+def _sync_flag(column, ids: set[str]) -> int:
+    """Brand 의 boolean 플래그(is_tracked / is_excluded)를 yaml 목록과 일치시킨다. 반환값은 값이 바뀐 행 수."""
+    want = Brand.musinsa_brand_id.in_(ids)
+    stmt = update(Brand).where(column.is_distinct_from(want)).values({column.key: want})
     with get_session() as session:
         return session.execute(stmt).rowcount
 
 
 def collect_brand_list() -> int:
     """브랜드 목록을 수집해 upsert 한다. 반환값은 upsert 한 행 수."""
-    tracked_ids = _load_tracked_ids()
+    tracked_ids = _load_ids(TRACKED_BRANDS_PATH, "tracked_brands")
+    excluded_ids = _effective_excluded(tracked_ids, _load_ids(EXCLUDED_BRANDS_PATH, "excluded_brands"))
     logger.info("brand_list: fetching %s", BRAND_LIST_URL)
     payload = _fetch_brand_list()
 
@@ -215,8 +226,12 @@ def collect_brand_list() -> int:
         return 0
 
     upserted = _upsert_brands(rows)
-    changed = _sync_tracked(tracked_ids)
-    logger.info("brand_list: upserted=%d tracked=%d tracked_changed=%d", upserted, len(tracked_ids), changed)
+    changed = _sync_flag(Brand.is_tracked, tracked_ids)
+    excluded_changed = _sync_flag(Brand.is_excluded, excluded_ids)
+    logger.info(
+        "brand_list: upserted=%d tracked=%d tracked_changed=%d excluded=%d excluded_changed=%d",
+        upserted, len(tracked_ids), changed, len(excluded_ids), excluded_changed,
+    )
     return upserted
 
 
