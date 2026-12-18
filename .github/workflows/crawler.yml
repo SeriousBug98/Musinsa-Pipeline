@@ -6,7 +6,7 @@ on:
   schedule:
     - cron: "2 15 * * *"            # fans        00:02 KST
     - cron: "12 15,21,3,9 * * *"    # products    00:12 / 06:12 / 12:12 / 18:12 KST
-    - cron: "12 17,23,5,11 * * *"   # rankings    02:12 / 08:12 / 14:12 / 20:12 KST
+    - cron: "12 */3 * * *"          # rankings    3시간 간격 (KST 00·03·06·09·12·15·18·21시 12분). Actions가 예약의 절반 이상을 누락해 빈도를 늘림
     - cron: "22 18 * * *"           # brand_list  03:22 KST
     - cron: "12 4 * * *"            # snaps       13:12 KST (DAILY 스냅 랭킹 정오 갱신 후)
   workflow_dispatch:
@@ -44,7 +44,7 @@ jobs:
           case "$SCHEDULE" in
             "2 15 * * *")          job=fans ;;
             "12 15,21,3,9 * * *")  job=products ;;
-            "12 17,23,5,11 * * *") job=rankings ;;
+            "12 */3 * * *")        job=rankings ;;
             "22 18 * * *")         job=brand_list ;;
             "12 4 * * *")          job=snaps ;;
             *)                     job="$INPUT_JOB" ;;
