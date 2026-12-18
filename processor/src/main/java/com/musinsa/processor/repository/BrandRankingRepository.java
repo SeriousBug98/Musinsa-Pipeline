@@ -11,6 +11,8 @@ public interface BrandRankingRepository extends JpaRepository<BrandRanking, Long
 
     /**
      * rank_change 집계: 최근 7일간 순위 상승 추세(기울기) — 지수 감쇠 가중 최소제곱(WLS).
+     * - 수집 1회분(collected_at)마다 리스트 하위 rankTailTrim 비율 제외: 무신사 API 는 리스트 끝에
+     *   점수 없는 브랜드를 임의 순서로 붙인다 (평소 1위 브랜드가 609위로 찍힘). 원본은 보존.
      * - 하루 med_rank(중앙값)로 일시적 튐 차단
      * - -ln(rank) 로 비율 비교 가능하게 변환
      * - w = exp(-λ·ago): 최근 데이터에 더 높은 가중치 (반감기=ln2/λ일)
@@ -22,13 +24,22 @@ public interface BrandRankingRepository extends JpaRepository<BrandRanking, Long
      * 컬럼 alias 는 RankRawDto getter 명과 매핑되도록 따옴표로 camelCase 보존.
      */
     @Query(value = """
-            WITH daily AS (
+            WITH snap AS (
+                SELECT
+                    brand_id,
+                    collected_at,
+                    rank,
+                    COUNT(*) OVER (PARTITION BY collected_at)              AS n
+                FROM brand_rankings
+                WHERE collected_at >= NOW() - INTERVAL '7 days'
+            ),
+            daily AS (
                 SELECT
                     brand_id,
                     date_trunc('day', collected_at)                        AS d,
                     percentile_cont(0.5) WITHIN GROUP (ORDER BY rank)      AS med_rank
-                FROM brand_rankings
-                WHERE collected_at >= NOW() - INTERVAL '7 days'
+                FROM snap
+                WHERE rank <= n * (1 - :rankTailTrim)
                 GROUP BY brand_id, date_trunc('day', collected_at)
             ),
             weighted AS (
@@ -50,5 +61,6 @@ public interface BrandRankingRepository extends JpaRepository<BrandRanking, Long
             """, nativeQuery = true)
     List<RankRawDto> aggregateRankChange(
             @Param("minRankDays") int minRankDays,
-            @Param("decayLambda") double decayLambda);
+            @Param("decayLambda") double decayLambda,
+            @Param("rankTailTrim") double rankTailTrim);
 }

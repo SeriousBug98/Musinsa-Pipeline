@@ -24,6 +24,7 @@ public record ScoringConfig(
             double soldoutShrinkage,
             int minSnapDays,
             int reviewHoldHours,
-            double reviewShrinkage) {
+            double reviewShrinkage,
+            double rankTailTrim) {
     }
 }

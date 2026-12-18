@@ -69,7 +69,7 @@ public class ScoringService {
         double lambda = config.decayLambda();
 
         Map<Long, Double> rankSlopes = new HashMap<>();
-        rankingRepository.aggregateRankChange(t.minRankDays(), lambda).forEach(r -> {
+        rankingRepository.aggregateRankChange(t.minRankDays(), lambda, t.rankTailTrim()).forEach(r -> {
             if (r.getRankSlope() != null) {
                 rankSlopes.put(r.getBrandId(), r.getRankSlope());
             }

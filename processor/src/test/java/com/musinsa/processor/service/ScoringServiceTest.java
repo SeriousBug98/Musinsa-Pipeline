@@ -20,7 +20,7 @@ class ScoringServiceTest {
     private ScoringService service() {
         ScoringConfig config = new ScoringConfig(
                 new ScoringConfig.Weights(0.45, 0.35, 0.20, 0.20, 0.15),
-                new ScoringConfig.Thresholds(500, 3, 4, 24, 5.0, 3, 24, 5.0),
+                new ScoringConfig.Thresholds(500, 3, 4, 24, 5.0, 3, 24, 5.0, 0.15),
                 0.231,   // decayLambda — 단위 테스트는 compute()만 호출하므로 실제 사용 안 됨
                 20,
                 50.0);   // missingMetricScore

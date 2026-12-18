@@ -21,6 +21,7 @@ scoring:
   thresholds:
     min-fan-count: 500        # fan_growth 최소 팬수
     min-rank-days: 3          # rank_change 최소 관측일
+    rank-tail-trim: 0.15      # rank_change: 수집 1회분마다 리스트 하위 15% 제외 — 무신사 API가 끝에 순서 없는 브랜드를 붙임 (2026-12-18 분석)
     min-fan-days: 4           # fan_growth 최소 관측일
     soldout-hold-hours: 24    # 신상품 판정 보류 시간
     soldout-shrinkage: 5.0    # 소표본 수축 강도
