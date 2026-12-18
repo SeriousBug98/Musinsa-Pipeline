@@ -6,6 +6,7 @@ CREATE TABLE brands (
     english_name      VARCHAR(200),
     link_url          VARCHAR(500),
     is_tracked        BOOLEAN NOT NULL DEFAULT FALSE,
+    is_excluded       BOOLEAN NOT NULL DEFAULT FALSE,   -- 리더보드 표시 제외 (crawler/config/excluded_brands.yaml 동기화)
     is_active         BOOLEAN NOT NULL DEFAULT TRUE,
     joined_at         TIMESTAMP NOT NULL,
     created_at        TIMESTAMP NOT NULL DEFAULT NOW()
