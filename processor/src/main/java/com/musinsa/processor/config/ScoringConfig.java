@@ -10,7 +10,8 @@ public record ScoringConfig(
         Weights weights,
         Thresholds thresholds,
         double decayLambda,
-        int risingBrandsLimit) {
+        int risingBrandsLimit,
+        double missingMetricScore) {
 
     public record Weights(double rank, double fan, double soldout, double snap, double reviewVelocity) {
     }

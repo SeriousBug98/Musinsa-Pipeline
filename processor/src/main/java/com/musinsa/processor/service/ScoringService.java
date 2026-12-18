@@ -29,7 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
  * ① native SQL 4개로 브랜드별 raw 집계값 조회
  * ② brand_id 기준 병합
  * ③ 지표별 백분위 정규화 (0~100, mid-rank)
- * ④ 재정규화 가중합  total = Σ(pct·w) / Σ(w)  (존재하는 지표만)
+ * ④ 결손 지표 중립값 채움 가중합  total = Σ(pct·w) / Σ(w)  (결손은 missingMetricScore 로 채움)
  * ⑤ brand_scores INSERT (append-only)
  * </pre>
  */
@@ -115,6 +115,7 @@ public class ScoringService {
     /**
      * 순수 계산부 (DB 비의존, 단위 테스트 가능).
      * 입력 맵의 key 는 brand_id, value 는 각 지표의 raw 값.
+     * 결손 지표는 scoring.missing-metric-score 로 채워 가중 평균한다.
      */
     public List<BrandScore> compute(
             Map<Long, Double> rankSlopes,
@@ -152,32 +153,20 @@ public class ScoringService {
                 continue;
             }
 
-            double weightedSum = 0.0;
-            double weightTotal = 0.0;
-            if (rp != null) {
-                weightedSum += rp * w.rank();
-                weightTotal += w.rank();
-            }
-            if (fp != null) {
-                weightedSum += fp * w.fan();
-                weightTotal += w.fan();
-            }
-            if (sp != null) {
-                weightedSum += sp * w.soldout();
-                weightTotal += w.soldout();
-            }
-            if (np != null) {
-                weightedSum += np * w.snap();
-                weightTotal += w.snap();
-            }
-            if (rvp != null) {
-                weightedSum += rvp * w.reviewVelocity();
-                weightTotal += w.reviewVelocity();
-            }
+            // 결손 지표는 중립값으로 채운다 — 근거가 적은 브랜드의 총점을 중간 쪽으로 수축시켜
+            // 지표 1개의 높은 백분위가 그대로 총점이 되는 것을 막는다. 분모는 항상 가중치 전체 합.
+            double neutral = config.missingMetricScore();
+            double weightedSum =
+                    orNeutral(rp, neutral) * w.rank()
+                    + orNeutral(fp, neutral) * w.fan()
+                    + orNeutral(sp, neutral) * w.soldout()
+                    + orNeutral(np, neutral) * w.snap()
+                    + orNeutral(rvp, neutral) * w.reviewVelocity();
+            double weightTotal = w.rank() + w.fan() + w.soldout() + w.snap() + w.reviewVelocity();
             double total = weightTotal > 0 ? weightedSum / weightTotal : 0.0;
 
             // 결손 지표의 per-metric 점수는 NOT NULL 컬럼이므로 0.00 으로 저장.
-            // (total 은 위에서 재정규화로 이미 제외 처리됨)
+            // (mid-rank 백분위 최소값은 0.5/n*100 > 0 이므로 0.00 = "지표 없음")
             result.add(new BrandScore(
                     brandId,
                     score(rp),
@@ -223,6 +212,10 @@ public class ScoringService {
             }
         }
         return out;
+    }
+
+    private static double orNeutral(Double v, double neutral) {
+        return v != null ? v : neutral;
     }
 
     /** [0,100] 클램프 후 소수 2자리 반올림. null 은 0.00 으로. */

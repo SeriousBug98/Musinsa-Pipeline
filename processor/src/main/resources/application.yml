@@ -17,7 +17,7 @@ scoring:
     fan: 0.25             # 관심 신호 — 구매보다 약한 신호
     soldout: 0.25         # 고객 직결제 행동 — 직접 수요 신호, 단 신상품 개수에 영향 받음
     snap: 0.25            # 스냅 UGC 버즈 상승 추세 — 실착 수요 신호
-    review-velocity: 0.15 # 리뷰 증가 속도 — 적립금 인센티브로 noisy, 보조 확인 신호 (가중치 합 != 1 허용, compute()가 재정규화)
+    review-velocity: 0.15 # 리뷰 증가 속도 — 적립금 인센티브로 noisy, 보조 확인 신호 (가중치 합 != 1 허용, compute()가 가중치 합으로 나눔)
   thresholds:
     min-fan-count: 500        # fan_growth 최소 팬수
     min-rank-days: 3          # rank_change 최소 관측일
@@ -29,3 +29,4 @@ scoring:
     review-shrinkage: 5.0     # 소표본 수축 강도 (soldout과 동일 수준)
   decay-lambda: 0.231         # 지수 감쇠 λ — 반감기 3일 (ln2/3 ≈ 0.231)
   rising-brands-limit: 20
+  missing-metric-score: 50    # 결손 지표 중립값 — 지표 1~2개 브랜드가 그 백분위만으로 상위를 차지하지 않게 수축
