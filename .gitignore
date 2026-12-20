@@ -51,3 +51,5 @@ etc/문서/
 etc/보안/
 etc/oci/oci.env
 etc/oci/oci_create.log
+# 로컬 DB 덤프 (2026-07-04 pg_dump, 보존용) — 공개 레포에 올리지 않음
+backups
