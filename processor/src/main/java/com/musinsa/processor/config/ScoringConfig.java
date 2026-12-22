@@ -26,6 +26,8 @@ public record ScoringConfig(
             int reviewHoldHours,
             double reviewShrinkage,
             double rankTailTrim,
-            int minProductCount) {
+            int minProductCount,
+            int fanRecentDays,
+            int fanRecentMinObs) {
     }
 }

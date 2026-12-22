@@ -10,47 +10,53 @@ import org.springframework.data.repository.query.Param;
 public interface BrandFanRepository extends JpaRepository<BrandFan, Long> {
 
     /**
-     * fan_growth 집계: 최근 14일간 팬수 비율 성장 추세(기울기) — 지수 감쇠 가중 최소제곱(WLS).
-     * - 하루 med_fan(중앙값)으로 수집 주기 변화에 의한 가중치 불균형 차단 (rank_change 와 동일 패턴)
-     * - ln(med_fan) 으로 절댓값이 아닌 비율 성장 측정 (fan_count > 0 가드로 ln(0) 방지)
-     * - w = exp(-λ·ago): 최근 데이터에 더 높은 가중치 (rank_change 와 동일 λ)
-     * - WLS 기울기 공식: (Σw·Σwxy - Σwx·Σwy) / (Σw·Σwxx - (Σwx)²)
-     * - NULLIF 가드: 분모=0이면 NULL → ScoringService 에서 건너뜀
-     * - HAVING count(*) 는 daily CTE 기준이므로 정확히 "관측된 날 수" 를 셈
-     * - 관측일 minFanDays 미만 또는 max 팬수 minFanCount 미만 브랜드는 제외(HAVING)
+     * fan_growth 집계: 하루 평균 팬수 비율 성장 = LEAST(14일 속도, 최근 fanRecentDays일 속도).
+     * - 속도 = (마지막 ln(팬수) − 첫 ln(팬수)) / 두 관측일 사이 일수
+     * - 느린 쪽을 쓴다: 14일 동안 컸어도 최근에 멈춘 브랜드는 이후 2주 성장이 작았다 (2026-12-22 분석)
+     * - 최근 관측일이 fanRecentMinObs 미만이면 최근 속도는 NULL → LEAST 가 무시해 14일 속도만 쓴다
+     * - 하루 med_fan(중앙값)으로 수집 횟수 차이를 없앤다. fan_count > 0 가드로 ln(0) 방지
+     * - 관측일 minFanDays 미만 또는 최대 팬수 minFanCount 미만 브랜드는 제외(HAVING)
      */
     @Query(value = """
             WITH daily AS (
                 SELECT
                     brand_id,
-                    date_trunc('day', collected_at)                        AS d,
-                    percentile_cont(0.5) WITHIN GROUP (ORDER BY fan_count) AS med_fan
+                    date_trunc('day', collected_at)                            AS d,
+                    percentile_cont(0.5) WITHIN GROUP (ORDER BY fan_count)     AS med_fan,
+                    ln(percentile_cont(0.5) WITHIN GROUP (ORDER BY fan_count)) AS y,
+                    date_trunc('day', collected_at)
+                        >= date_trunc('day', NOW()) - :fanRecentDays * INTERVAL '1 day' AS is_recent
                 FROM brand_fans
-                WHERE collected_at >= NOW() - INTERVAL '14 days'
+                WHERE collected_at >= date_trunc('day', NOW()) - INTERVAL '13 days'
                   AND fan_count > 0
                 GROUP BY brand_id, date_trunc('day', collected_at)
             ),
-            weighted AS (
+            speed AS (
                 SELECT
                     brand_id,
-                    med_fan,
-                    ln(med_fan)                                                        AS y,
-                    EXTRACT(EPOCH FROM d) / 86400.0                                    AS x,
-                    EXP(-:decayLambda * EXTRACT(EPOCH FROM (NOW() - d)) / 86400.0)    AS w
+                    count(*)                                                   AS days_observed,
+                    ((array_agg(y ORDER BY d DESC))[1] - (array_agg(y ORDER BY d))[1])
+                        / NULLIF(EXTRACT(EPOCH FROM max(d) - min(d)) / 86400.0, 0) AS full_speed,
+                    CASE WHEN count(*) FILTER (WHERE is_recent) >= :fanRecentMinObs THEN
+                        ((array_agg(y ORDER BY d DESC) FILTER (WHERE is_recent))[1]
+                            - (array_agg(y ORDER BY d) FILTER (WHERE is_recent))[1])
+                        / NULLIF(EXTRACT(EPOCH FROM max(d) FILTER (WHERE is_recent)
+                            - min(d) FILTER (WHERE is_recent)) / 86400.0, 0)
+                    END                                                        AS recent_speed
                 FROM daily
+                GROUP BY brand_id
+                HAVING count(*) >= :minFanDays
+                   AND max(med_fan) >= :minFanCount
             )
             SELECT
-                brand_id                                                               AS "brandId",
-                (SUM(w) * SUM(w*x*y) - SUM(w*x) * SUM(w*y))
-                    / NULLIF(SUM(w) * SUM(w*x*x) - SUM(w*x) * SUM(w*x), 0)           AS "fanSlope",
-                count(*)                                                               AS "daysObserved"
-            FROM weighted
-            GROUP BY brand_id
-            HAVING count(*) >= :minFanDays
-               AND max(med_fan) >= :minFanCount
+                brand_id                        AS "brandId",
+                LEAST(full_speed, recent_speed) AS "fanGrowth",
+                days_observed                   AS "daysObserved"
+            FROM speed
             """, nativeQuery = true)
     List<FanRawDto> aggregateFanGrowth(
             @Param("minFanDays") int minFanDays,
             @Param("minFanCount") int minFanCount,
-            @Param("decayLambda") double decayLambda);
+            @Param("fanRecentDays") int fanRecentDays,
+            @Param("fanRecentMinObs") int fanRecentMinObs);
 }

@@ -23,12 +23,14 @@ scoring:
     min-rank-days: 5          # rank_change: 최근 2주·이전 2주 각각의 최소 관측일
     rank-tail-trim: 0.15      # rank_change: 수집 1회분마다 리스트 하위 15% 제외 — 무신사 API가 끝에 순서 없는 브랜드를 붙임 (2026-12-18 분석)
     min-fan-days: 4           # fan_growth 최소 관측일
+    fan-recent-days: 5        # fan_growth: 14일 속도와 최근 5일 속도 중 느린 쪽 — 최근에 멈춘 브랜드를 내린다 (2026-12-22 분석)
+    fan-recent-min-obs: 3     # fan_growth: 최근 관측이 이보다 적으면 14일 속도만 사용
     soldout-hold-hours: 24    # 신상품 판정 보류 시간
     soldout-shrinkage: 5.0    # 소표본 수축 강도
     min-snap-days: 3          # snap_buzz 최소 실제 등장일 (14일 창 중 실제 스냅에 나온 날 기준)
     review-hold-hours: 24     # 어린 신상품 제외 (2h 전 등장 상품 리뷰 60/day 폭주 방지)
     review-shrinkage: 5.0     # 소표본 수축 강도 (soldout과 동일 수준)
     min-product-count: 3      # soldout·review: 남은 신상품이 이보다 적은 브랜드는 지표 없음 (상품 1개로 상위 백분위를 받는 것 방지)
-  decay-lambda: 0.231         # 지수 감쇠 λ — 반감기 3일 (ln2/3 ≈ 0.231)
+  decay-lambda: 0.231         # 지수 감쇠 λ — 반감기 3일 (ln2/3 ≈ 0.231) — snap_buzz 만 사용
   rising-brands-limit: 20
   missing-metric-score: 50    # 결손 지표 중립값 — 지표 1~2개 브랜드가 그 백분위만으로 상위를 차지하지 않게 수축

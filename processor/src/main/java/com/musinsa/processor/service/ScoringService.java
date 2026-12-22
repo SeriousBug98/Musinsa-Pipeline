@@ -75,10 +75,11 @@ public class ScoringService {
             }
         });
 
-        Map<Long, Double> fanSlopes = new HashMap<>();
-        fanRepository.aggregateFanGrowth(t.minFanDays(), t.minFanCount(), lambda).forEach(r -> {
-            if (r.getFanSlope() != null) {
-                fanSlopes.put(r.getBrandId(), r.getFanSlope());
+        Map<Long, Double> fanGrowths = new HashMap<>();
+        fanRepository.aggregateFanGrowth(
+                t.minFanDays(), t.minFanCount(), t.fanRecentDays(), t.fanRecentMinObs()).forEach(r -> {
+            if (r.getFanGrowth() != null) {
+                fanGrowths.put(r.getBrandId(), r.getFanGrowth());
             }
         });
 
@@ -104,11 +105,11 @@ public class ScoringService {
             }
         });
 
-        List<BrandScore> scores = compute(rankChanges, fanSlopes, soldoutRaws, snapSlopes, reviewRaws, scoredAt);
+        List<BrandScore> scores = compute(rankChanges, fanGrowths, soldoutRaws, snapSlopes, reviewRaws, scoredAt);
         scoreRepository.saveAll(scores);
 
         log.info("scoring run done: rank={}, fan={}, soldout={}, snap={}, review={}, inserted={}",
-                rankChanges.size(), fanSlopes.size(), soldoutRaws.size(), snapSlopes.size(), reviewRaws.size(), scores.size());
+                rankChanges.size(), fanGrowths.size(), soldoutRaws.size(), snapSlopes.size(), reviewRaws.size(), scores.size());
         return scores.size();
     }
 
@@ -119,14 +120,14 @@ public class ScoringService {
      */
     public List<BrandScore> compute(
             Map<Long, Double> rankChanges,
-            Map<Long, Double> fanSlopes,
+            Map<Long, Double> fanGrowths,
             Map<Long, Double> soldoutRaws,
             Map<Long, Double> snapSlopes,
             Map<Long, Double> reviewRaws,
             LocalDateTime scoredAt) {
 
         Map<Long, Double> rankPct = toPercentiles(rankChanges);
-        Map<Long, Double> fanPct = toPercentiles(fanSlopes);
+        Map<Long, Double> fanPct = toPercentiles(fanGrowths);
         Map<Long, Double> soldoutPct = toPercentiles(soldoutRaws);
         Map<Long, Double> snapPct = toPercentiles(snapSlopes);
         Map<Long, Double> reviewPct = toPercentiles(reviewRaws);
@@ -135,7 +136,7 @@ public class ScoringService {
 
         Set<Long> candidates = new LinkedHashSet<>();
         candidates.addAll(rankChanges.keySet());
-        candidates.addAll(fanSlopes.keySet());
+        candidates.addAll(fanGrowths.keySet());
         candidates.addAll(soldoutRaws.keySet());
         candidates.addAll(snapSlopes.keySet());
         candidates.addAll(reviewRaws.keySet());

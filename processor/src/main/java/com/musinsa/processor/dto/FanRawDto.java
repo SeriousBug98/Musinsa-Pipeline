@@ -7,7 +7,7 @@ public interface FanRawDto {
 
     Long getBrandId();
 
-    Double getFanSlope();
+    Double getFanGrowth();
 
     Long getDaysObserved();
 }
