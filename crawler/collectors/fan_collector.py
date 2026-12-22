@@ -48,10 +48,10 @@ def _extract_items(payload) -> list:
 
 
 def _fetch_counts(
-    http: requests.Session, brand_ids: list[str]
+    http: requests.Session, brand_ids: list[str], url: str = FAN_URL
 ) -> dict[str, int]:
     body = {"gf": "A", "relationIds": brand_ids}
-    resp = http.post(FAN_URL, json=body, timeout=DEFAULT_TIMEOUT)
+    resp = http.post(url, json=body, timeout=DEFAULT_TIMEOUT)
     resp.raise_for_status()
     payload = resp.json()
 

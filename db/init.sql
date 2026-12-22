@@ -61,6 +61,15 @@ CREATE INDEX idx_new_products_brand_id ON new_products(brand_id);
 CREATE INDEX idx_new_products_first_seen_at ON new_products(first_seen_at);
 CREATE INDEX idx_new_products_is_sold_out ON new_products(is_sold_out);
 
+-- 신상품 좋아요 수 일별 스냅샷 (append-only, 하루 1회)
+-- 브랜드는 new_products 와 조인해 찾는다 (상품이 여러 카테고리에 있을 수 있어 DISTINCT 필요)
+CREATE TABLE product_likes (
+    product_id    VARCHAR(100) NOT NULL,
+    like_count    INTEGER NOT NULL,
+    collected_at  TIMESTAMP NOT NULL,
+    PRIMARY KEY (collected_at, product_id)
+);
+
 -- 스냅 STREET 랭킹 UGC 버즈 스냅샷 (append-only)
 -- brand_id 가 NULL 인 행 = 우리 brands 테이블에 없는 신흥 브랜드 추적 후보
 CREATE TABLE brand_snap_mentions (
@@ -73,7 +82,8 @@ CREATE TABLE brand_snap_mentions (
     snap_view_sum   INTEGER,                               -- 등장 스냅 viewCount 합 (보조 지표)
     top_snap_id     VARCHAR(100),                          -- best_rank 스냅 id (인스타 이미지 앵커용)
     period          VARCHAR(10) NOT NULL DEFAULT 'DAILY',  -- DAILY | WEEKLY (향후 확장)
-    collected_at    TIMESTAMP NOT NULL
+    collected_at    TIMESTAMP NOT NULL,
+    organic_mention_count INTEGER                          -- 광고·협찬 표시가 없는 유저 스냅만 센 수. NULL = 2026-12-22 이전 행
 );
 
 CREATE INDEX idx_brand_snap_mentions_brand_id    ON brand_snap_mentions(brand_id);

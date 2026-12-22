@@ -92,6 +92,14 @@ class NewProduct(Base):
     brand: Mapped["Brand"] = relationship(back_populates="new_products")
 
 
+class ProductLike(Base):
+    __tablename__ = "product_likes"
+
+    collected_at: Mapped[datetime] = mapped_column(DateTime, primary_key=True)
+    product_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    like_count: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class BrandSnapMention(Base):
     __tablename__ = "brand_snap_mentions"
 
@@ -102,6 +110,7 @@ class BrandSnapMention(Base):
     best_rank: Mapped[int] = mapped_column(Integer, nullable=False)
     snap_like_sum: Mapped[int | None] = mapped_column(Integer)
     snap_view_sum: Mapped[int | None] = mapped_column(Integer)
+    organic_mention_count: Mapped[int | None] = mapped_column(Integer)
     top_snap_id: Mapped[str | None] = mapped_column(String(100))
     period: Mapped[str] = mapped_column(String(10), nullable=False, default="DAILY")
     collected_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

@@ -11,6 +11,7 @@ from apscheduler.triggers.cron import CronTrigger
 from collectors.brand_list_collector import collect_brand_list
 from collectors.fan_collector import collect_fans
 from collectors.product_collector import collect_new_products
+from collectors.product_like_collector import collect_product_likes
 from collectors.ranking_collector import collect_rankings
 from collectors.snap_collector import collect_snap_mentions
 
@@ -24,6 +25,7 @@ ONE_SHOT_JOBS = {
     "rankings": collect_rankings,
     "fans": collect_fans,
     "products": collect_new_products,
+    "product_likes": collect_product_likes,
     "snaps": collect_snap_mentions,
 }
 
@@ -73,6 +75,13 @@ def job_products() -> None:
         collect_new_products()
     except Exception:
         logging.exception("products job failed")
+
+
+def job_product_likes() -> None:
+    try:
+        collect_product_likes()
+    except Exception:
+        logging.exception("product_likes job failed")
 
 
 def job_snaps() -> None:
@@ -128,6 +137,13 @@ def main() -> None:
         trigger=CronTrigger(hour="0,6,12,18"),
         id="products",
         name="신상품 품절 현황 수집",
+        max_instances=1,
+    )
+    scheduler.add_job(
+        job_product_likes,
+        trigger=CronTrigger(hour=0, minute=22),
+        id="product_likes",
+        name="신상품 좋아요 수집",
         max_instances=1,
     )
     # DAILY 랭킹은 정오(12:00) 갱신 → 13시에 1회 수집
