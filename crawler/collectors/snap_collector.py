@@ -38,6 +38,9 @@ PAGE_SIZE = 20
 GOODS_BATCH = 20
 PERIOD = "DAILY"
 
+# 광고·협찬 표시. 표시하지 않은 광고는 걸러내지 못한다.
+AD_MARKERS = ("광고", "협찬", "제공받")
+
 
 def _fetch_rankings_page(http: requests.Session, page: int) -> list[dict]:
     params = {
@@ -87,6 +90,53 @@ def _load_brand_name_map(session) -> dict[str, int]:
     return {name.strip(): pk for pk, name in rows}
 
 
+def _is_organic(snap: dict) -> bool:
+    """유저가 올렸고 광고·협찬 표시가 없는 스냅인가."""
+    if snap.get("contentType") != "USER_SNAP":
+        return False
+    texts = [(snap.get("detail") or {}).get("content") or ""]
+    texts += [t.get("name") or "" for t in snap.get("tags") or []]
+    return not any(marker in text for text in texts for marker in AD_MARKERS)
+
+
+def _aggregate(snaps: list[dict], goods_brand_map: dict[str, str]) -> dict[str, dict]:
+    """브랜드 이름별 언급 집계. 한 스냅에 같은 브랜드 상품이 여러 개여도 1회만 센다."""
+    agg: dict[str, dict] = defaultdict(lambda: {
+        "mention_count": 0,
+        "organic_mention_count": 0,
+        "best_rank": 9999,
+        "like_sum": 0,
+        "view_sum": 0,
+        "top_snap_id": None,
+    })
+
+    for snap in snaps:
+        rank = snap.get("ranking", {}).get("rank") or 9999
+        snap_id = str(snap.get("id") or "")
+        agg_data = snap.get("aggregations") or {}
+        likes = int(agg_data.get("likeCount") or 0)
+        views = int(agg_data.get("viewCount") or 0)
+        organic = _is_organic(snap)
+
+        # 스냅 내 브랜드 중복 제거
+        seen_in_snap: set[str] = set()
+        for g in snap.get("goods", []):
+            gno = str(g.get("goodsNo") or "").strip()
+            bname = goods_brand_map.get(gno)
+            if not bname or bname in seen_in_snap:
+                continue
+            seen_in_snap.add(bname)
+            a = agg[bname]
+            a["mention_count"] += 1
+            a["organic_mention_count"] += organic
+            a["like_sum"] += likes
+            a["view_sum"] += views
+            if rank < a["best_rank"]:
+                a["best_rank"] = rank
+                a["top_snap_id"] = snap_id
+    return agg
+
+
 def collect_snap_mentions() -> int:
     http = build_session()
     try:
@@ -127,37 +177,7 @@ def collect_snap_mentions() -> int:
         http.close()
 
     # 3. 브랜드별 집계
-    # brand_name → {mention_count, best_rank, like_sum, view_sum, top_snap_id}
-    agg: dict[str, dict] = defaultdict(lambda: {
-        "mention_count": 0,
-        "best_rank": 9999,
-        "like_sum": 0,
-        "view_sum": 0,
-        "top_snap_id": None,
-    })
-
-    for snap in snaps:
-        rank = snap.get("ranking", {}).get("rank") or 9999
-        snap_id = str(snap.get("id") or "")
-        agg_data = snap.get("aggregations") or {}
-        likes = int(agg_data.get("likeCount") or 0)
-        views = int(agg_data.get("viewCount") or 0)
-
-        # 스냅 내 브랜드 중복 제거
-        seen_in_snap: set[str] = set()
-        for g in snap.get("goods", []):
-            gno = str(g.get("goodsNo") or "").strip()
-            bname = goods_brand_map.get(gno)
-            if not bname or bname in seen_in_snap:
-                continue
-            seen_in_snap.add(bname)
-            a = agg[bname]
-            a["mention_count"] += 1
-            a["like_sum"] += likes
-            a["view_sum"] += views
-            if rank < a["best_rank"]:
-                a["best_rank"] = rank
-                a["top_snap_id"] = snap_id
+    agg = _aggregate(snaps, goods_brand_map)
 
     if not agg:
         logger.warning("snaps: no brand aggregations produced")
@@ -185,6 +205,7 @@ def collect_snap_mentions() -> int:
             "best_rank": a["best_rank"],
             "snap_like_sum": a["like_sum"],
             "snap_view_sum": a["view_sum"],
+            "organic_mention_count": a["organic_mention_count"],
             "top_snap_id": a["top_snap_id"],
             "period": PERIOD,
             "collected_at": now,
