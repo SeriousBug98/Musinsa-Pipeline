@@ -10,16 +10,14 @@ import org.springframework.data.repository.query.Param;
 public interface BrandRankingRepository extends JpaRepository<BrandRanking, Long> {
 
     /**
-     * rank_change 집계: 최근 7일간 순위 상승 추세(기울기) — 지수 감쇠 가중 최소제곱(WLS).
+     * rank_change 집계: 최근 2주의 순위 수준이 그 전 2주보다 얼마나 올랐는가 (로그 비율).
+     * - 값 = median(-ln(rank), 최근 0~13일) − median(-ln(rank), 14~27일 전). 순위가 절반이 되면 +ln2
+     * - 기간별 중앙값이라 며칠짜리 출렁임에 흔들리지 않는다. 이전 방식(7일 감쇠 WLS 기울기)은 상위 50개 중
+     *   4일 뒤에도 남는 브랜드가 4개뿐이라 추세를 재지 못했다 (2026-12-22 분석)
      * - 수집 1회분(collected_at)마다 리스트 하위 rankTailTrim 비율 제외: 무신사 API 는 리스트 끝에
      *   점수 없는 브랜드를 임의 순서로 붙인다 (평소 1위 브랜드가 609위로 찍힘). 원본은 보존.
-     * - 하루 med_rank(중앙값)로 일시적 튐 차단
-     * - -ln(rank) 로 비율 비교 가능하게 변환
-     * - w = exp(-λ·ago): 최근 데이터에 더 높은 가중치 (반감기=ln2/λ일)
-     * - WLS 기울기 공식: (Σw·Σwxy - Σwx·Σwy) / (Σw·Σwxx - (Σwx)²)
-     *   (PostgreSQL regr_slope 는 가중치 미지원이므로 직접 전개)
-     * - NULLIF 가드: 분모=0(관측일 1개 등)이면 NULL → ScoringService 에서 건너뜀
-     * - 관측일 minRankDays 미만 브랜드는 제외(HAVING)
+     * - 하루 med_rank(중앙값)로 수집 횟수 차이를 없앤다
+     * - 두 구간 각각 관측일 minRankDays 미만 브랜드는 제외(HAVING)
      *
      * 컬럼 alias 는 RankRawDto getter 명과 매핑되도록 따옴표로 camelCase 보존.
      */
@@ -31,36 +29,30 @@ public interface BrandRankingRepository extends JpaRepository<BrandRanking, Long
                     rank,
                     COUNT(*) OVER (PARTITION BY collected_at)              AS n
                 FROM brand_rankings
-                WHERE collected_at >= NOW() - INTERVAL '7 days'
+                WHERE collected_at >= date_trunc('day', NOW()) - INTERVAL '27 days'
             ),
             daily AS (
                 SELECT
                     brand_id,
-                    date_trunc('day', collected_at)                        AS d,
-                    percentile_cont(0.5) WITHIN GROUP (ORDER BY rank)      AS med_rank
+                    date_trunc('day', collected_at)
+                        >= date_trunc('day', NOW()) - INTERVAL '13 days'   AS is_recent,
+                    -ln(percentile_cont(0.5) WITHIN GROUP (ORDER BY rank)) AS y
                 FROM snap
                 WHERE rank <= n * (1 - :rankTailTrim)
                 GROUP BY brand_id, date_trunc('day', collected_at)
-            ),
-            weighted AS (
-                SELECT
-                    brand_id,
-                    -ln(med_rank)                                                      AS y,
-                    EXTRACT(EPOCH FROM d) / 86400.0                                    AS x,
-                    EXP(-:decayLambda * EXTRACT(EPOCH FROM (NOW() - d)) / 86400.0)    AS w
-                FROM daily
             )
             SELECT
                 brand_id                                                               AS "brandId",
-                (SUM(w) * SUM(w*x*y) - SUM(w*x) * SUM(w*y))
-                    / NULLIF(SUM(w) * SUM(w*x*x) - SUM(w*x) * SUM(w*x), 0)           AS "rankSlope",
+                percentile_cont(0.5) WITHIN GROUP (ORDER BY y) FILTER (WHERE is_recent)
+                    - percentile_cont(0.5) WITHIN GROUP (ORDER BY y) FILTER (WHERE NOT is_recent)
+                                                                                       AS "rankChange",
                 count(*)                                                               AS "daysObserved"
-            FROM weighted
+            FROM daily
             GROUP BY brand_id
-            HAVING count(*) >= :minRankDays
+            HAVING count(*) FILTER (WHERE is_recent) >= :minRankDays
+               AND count(*) FILTER (WHERE NOT is_recent) >= :minRankDays
             """, nativeQuery = true)
     List<RankRawDto> aggregateRankChange(
             @Param("minRankDays") int minRankDays,
-            @Param("decayLambda") double decayLambda,
             @Param("rankTailTrim") double rankTailTrim);
 }

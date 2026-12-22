@@ -68,10 +68,10 @@ public class ScoringService {
 
         double lambda = config.decayLambda();
 
-        Map<Long, Double> rankSlopes = new HashMap<>();
-        rankingRepository.aggregateRankChange(t.minRankDays(), lambda, t.rankTailTrim()).forEach(r -> {
-            if (r.getRankSlope() != null) {
-                rankSlopes.put(r.getBrandId(), r.getRankSlope());
+        Map<Long, Double> rankChanges = new HashMap<>();
+        rankingRepository.aggregateRankChange(t.minRankDays(), t.rankTailTrim()).forEach(r -> {
+            if (r.getRankChange() != null) {
+                rankChanges.put(r.getBrandId(), r.getRankChange());
             }
         });
 
@@ -83,7 +83,7 @@ public class ScoringService {
         });
 
         Map<Long, Double> soldoutRaws = new HashMap<>();
-        newProductRepository.aggregateSoldoutSpeed(t.soldoutHoldHours(), t.soldoutShrinkage())
+        newProductRepository.aggregateSoldoutSpeed(t.soldoutHoldHours(), t.soldoutShrinkage(), t.minProductCount())
                 .forEach(r -> {
                     if (r.getSoldoutRaw() != null) {
                         soldoutRaws.put(r.getBrandId(), r.getSoldoutRaw());
@@ -98,17 +98,17 @@ public class ScoringService {
         });
 
         Map<Long, Double> reviewRaws = new HashMap<>();
-        newProductRepository.aggregateReviewVelocity(t.reviewHoldHours(), t.reviewShrinkage()).forEach(r -> {
+        newProductRepository.aggregateReviewVelocity(t.reviewHoldHours(), t.reviewShrinkage(), t.minProductCount()).forEach(r -> {
             if (r.getReviewVelocityRaw() != null) {
                 reviewRaws.put(r.getBrandId(), r.getReviewVelocityRaw());
             }
         });
 
-        List<BrandScore> scores = compute(rankSlopes, fanSlopes, soldoutRaws, snapSlopes, reviewRaws, scoredAt);
+        List<BrandScore> scores = compute(rankChanges, fanSlopes, soldoutRaws, snapSlopes, reviewRaws, scoredAt);
         scoreRepository.saveAll(scores);
 
         log.info("scoring run done: rank={}, fan={}, soldout={}, snap={}, review={}, inserted={}",
-                rankSlopes.size(), fanSlopes.size(), soldoutRaws.size(), snapSlopes.size(), reviewRaws.size(), scores.size());
+                rankChanges.size(), fanSlopes.size(), soldoutRaws.size(), snapSlopes.size(), reviewRaws.size(), scores.size());
         return scores.size();
     }
 
@@ -118,14 +118,14 @@ public class ScoringService {
      * 결손 지표는 scoring.missing-metric-score 로 채워 가중 평균한다.
      */
     public List<BrandScore> compute(
-            Map<Long, Double> rankSlopes,
+            Map<Long, Double> rankChanges,
             Map<Long, Double> fanSlopes,
             Map<Long, Double> soldoutRaws,
             Map<Long, Double> snapSlopes,
             Map<Long, Double> reviewRaws,
             LocalDateTime scoredAt) {
 
-        Map<Long, Double> rankPct = toPercentiles(rankSlopes);
+        Map<Long, Double> rankPct = toPercentiles(rankChanges);
         Map<Long, Double> fanPct = toPercentiles(fanSlopes);
         Map<Long, Double> soldoutPct = toPercentiles(soldoutRaws);
         Map<Long, Double> snapPct = toPercentiles(snapSlopes);
@@ -134,7 +134,7 @@ public class ScoringService {
         ScoringConfig.Weights w = config.weights();
 
         Set<Long> candidates = new LinkedHashSet<>();
-        candidates.addAll(rankSlopes.keySet());
+        candidates.addAll(rankChanges.keySet());
         candidates.addAll(fanSlopes.keySet());
         candidates.addAll(soldoutRaws.keySet());
         candidates.addAll(snapSlopes.keySet());
